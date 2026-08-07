@@ -13,33 +13,33 @@ Windows上で動作する、依存と機能を必要最低限に絞ったRust製
 
 ## 2. 想定CLI
 
-バイナリ名は仮に `waudio` とする。
+正式名称は **my-audio-switcher**、バイナリ名およびCLIコマンド名は略称の `mas` とする。
 
 ```powershell
 # 有効な再生デバイスを一覧表示
-waudio device list
+mas device list
 
 # 指定IDを既定の再生デバイスに設定
-waudio device set-default --id "{0.0.0.00000000}.{...}"
+mas device set-default --id "{0.0.0.00000000}.{...}"
 
-# Console / Multimedia / Communications の全ロールへ設定
-waudio device set-default --id "{...}" --role all
+# Console / Multimedia を一度に設定
+mas device set-default --id "{...}" --role console,multimedia
 
 # Audio Session一覧を表示
-waudio session list
+mas session list
 
 # 現在の既定再生デバイス上で firefox.exe に属する全セッションのミュート状態を反転
-waudio session mute-toggle --process firefox.exe
+mas session mute-toggle --process firefox.exe
 
 # 明示的なmute/unmuteも低コストなので実装してよい
-waudio session mute --process firefox.exe
-waudio session unmute --process firefox.exe
+mas session mute --process firefox.exe
+mas session unmute --process firefox.exe
 ```
 
 出力は人間が読みやすいテキストを既定とし、スクリプト利用のために `--json` も実装する。
 `--json` は全サブコマンドで利用可能なグローバルフラグとする。
 
-`device set-default --role` の既定値は `console` とする。`session` サブコマンドが対象にする既定再生デバイスも `eConsole` とする。
+`device set-default --role` の既定値は `console` とする。`--role` はカンマ区切りまたは繰り返し指定で複数指定できる。指定が重複したroleは1回だけ適用する。`session` サブコマンドが対象にする既定再生デバイスも `eConsole` とする。
 
 ## 3. スコープ
 
@@ -215,7 +215,7 @@ IPolicyConfig::SetDefaultEndpoint(device_id, role)
 
 vtableは `SetDefaultEndpoint` より前にあるメソッドのスロット数を正しく維持する必要がある。不要メソッドを呼び出さないダミー関数ポインタとして定義してよい。
 
-`--role all` は次を順に呼ぶ。
+複数role指定時は、指定順に次を呼ぶ。
 
 ```text
 eConsole
@@ -435,13 +435,14 @@ output.rs
       "endpointName": "Speakers (USB Audio)",
       "pid": 1234,
       "process": "firefox.exe",
-      "muted": false
+      "muted": false,
+      "error": null
     }
   ]
 }
 ```
 
-プロセス名を解決できないSessionも一覧には含め、`process` は `null`、PIDを取得できない場合の `pid` も `null` とする。System Sounds Sessionも同様に表示対象とするが、プロセス名指定のミュート操作では一致対象にしない。
+プロセス名を解決できないSessionも一覧には含め、`process` は `null`、PIDを取得できない場合の `pid` も `null` とする。ミュート状態を取得できない場合は `muted` を `null`、`error` に理由を設定し、残りのSessionの列挙を継続する。System Sounds Sessionも同様に表示対象とするが、プロセス名指定のミュート操作では一致対象にしない。
 
 ### mute操作
 
@@ -586,7 +587,7 @@ Windows APIには `windows` crateを使用してください。既定デバイ�
 
 アプリ別ミュートでは、`GetDefaultAudioEndpoint(eRender, eConsole)` で得た現在の既定再生デバイスだけを列挙してください。そのendpoint上で同じexe名に属する複数PID・複数Audio Sessionが見つかった場合はすべて対象にしてください。別のendpoint上のSessionは対象外です。
 
-`device set-default --role` の既定値は `console` としてください。指定IDが見つからない場合、または有効な再生デバイスではない場合は終了コード3にしてください。既定再生デバイスまたはSessionの列挙に失敗した場合は終了コード1とし、終了コード4（一致なし）と区別してください。
+`device set-default --role` の既定値は `console` としてください。`--role` はカンマ区切りまたは繰り返し指定で複数指定可能とし、重複するroleは1回だけ適用してください。指定IDが見つからない場合、または有効な再生デバイスではない場合は終了コード3にしてください。既定再生デバイスまたはSessionの列挙に失敗した場合は終了コード1とし、終了コード4（一致なし）と区別してください。
 
 `--json` 指定時は、成功・エラー・部分失敗のすべてでstdoutへ有効なJSONをちょうど1件だけ出力してください。プロセス名を解決できないSessionは `session list` に `process: null` で表示し、プロセス名指定のミュート操作では対象外にしてください。操作は原子的ではないため、部分失敗時は終了コード5とSessionごとの結果を返してください。
 
